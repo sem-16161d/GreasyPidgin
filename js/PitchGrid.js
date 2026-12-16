@@ -60,6 +60,9 @@ function fitError(tgtNorm, refPCs, interval) {
 
 const byErrorThenName = (a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
 
+// A plain {...} object (not an array, string or number): the options form of fromMask/fromTuningSystem.
+const isOptions = v => v !== null && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+
 class PitchGrid extends Grid {
 
     /** values: MIDI floats or SPN strings. */
@@ -81,13 +84,23 @@ class PitchGrid extends Grid {
     /** All pitches of `ts` within [lowestPitch, highestPitch]; pitchUnit 'midi' | 'hz' | 'spn'. */
     static fromTuningSystem(ts, lowestPitch = 48, highestPitch = 84, tuningSystemRoot = null,
                             { pitchUnit = "midi", referenceAHz = 440 } = {}) {
+        if (isOptions(lowestPitch)) {   // fromTuningSystem(ts, { lowestPitch, highestPitch, tuningSystemRoot, ... })
+            const o = lowestPitch;
+            return PitchGrid.fromTuningSystem(ts, o.lowestPitch ?? 48, o.highestPitch ?? 84, o.tuningSystemRoot ?? null, o);
+        }
         return PitchGrid.fromMask(ts, null, lowestPitch, highestPitch, tuningSystemRoot, null, { pitchUnit, referenceAHz });
     }
 
     /** Pitches of `ts` filtered by mask `maskName` (null = all), with key (tuningSystemRoot)
-        and mode root (scaleRoot). */
+        and mode root (scaleRoot). Named arguments as in Python go in one options object:
+        fromMask("edo12", "dorian", { scaleRoot: "d4", lowestPitch: "c3" }). */
     static fromMask(ts, maskName, lowestPitch = 48, highestPitch = 84, tuningSystemRoot = null, scaleRoot = null,
                     { pitchUnit = "midi", referenceAHz = 440, useAscending = false } = {}) {
+        if (isOptions(lowestPitch)) {
+            const o = lowestPitch;
+            return PitchGrid.fromMask(ts, maskName, o.lowestPitch ?? 48, o.highestPitch ?? 84,
+                o.tuningSystemRoot ?? null, o.scaleRoot ?? null, o);
+        }
         ts = resolveTS(ts);
         if (maskName !== null && !Object.hasOwn(ts.scaleMasks, maskName)) {
             throw new Error(`PitchGrid.fromMask: mask '${maskName}' not in '${ts.name}'. Available: ${JSON.stringify(Object.keys(ts.scaleMasks))}`);
