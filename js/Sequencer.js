@@ -1,87 +1,91 @@
 /*
 Sequencer.js — step sequencer for live playback (JS only, no Python counterpart)
 
-One list of durations sets the time between steps. Any number of named parameter
-lists (pitch, cutoff, pan, ...) cycle independently, so lists of different lengths
-shift against each other. A negative duration is a rest: parameter lists only
-advance on sounding steps (as in Gesture.fromRhythm).
+All parameters are named lists in one object. The list `duration` (seconds) sets the
+time between steps; every other list (pitch, cutoff, pan, ...) cycles independently,
+so lists of different lengths shift against each other. A negative duration is a rest:
+the other lists only advance on sounding steps (as in Gesture.fromRhythm).
 
     Max:   const { Sequencer } = require("Sequencer");
     Node:  const { Sequencer } = require("./Sequencer");
 
-    const seq = new Sequencer([1, 1, 0.5, 0.5, 0.25, 0.25, 0.5], {
+    const seq = new Sequencer({
+        duration: [1, 1, 0.5, 0.5, 0.25, 0.25, 0.5],
         pitchHz: [400, 410, 390],
         cutoff: [800, 1200],
     });
-    seq.start(e => post(e.durationMs, e.values.pitchHz, e.values.cutoff, "\n"));
+    seq.start(e => post(e.values.duration, e.values.pitchHz, e.values.cutoff, "\n"));
     seq.stop();
 
     // or drive it from the patch, e.g. with [delay]: one step per call
-    const e = seq.step();   // { index, durationSec, durationMs, rest, values: { durationMs, pitchHz, cutoff } }
+    const e = seq.step();   // { index, rest, values: { duration, pitchHz, cutoff } }
 */
 
 const asList = v => (Array.isArray(v) ? v : v instanceof Set ? [...v] : [v]);
 
+// Max's Task class: as a bare name (Max may put it in the module's scope) or on the global object.
+// typeof never throws on an undeclared name; null in Node (setTimeout is used there).
+const findTask = () => (typeof Task === "function" ? Task
+    : typeof globalThis.Task === "function" ? globalThis.Task : null);
+
 class Sequencer {
     /**
-     * durations : step lengths (seconds by default); negative = rest
-     * lists     : { name: [values] } — each list cycles on its own
-     * options   : timeUnit "seconds" | "beats" | "ms", bpm (for beats),
-     *             Task (Max's Task class, if it is not visible as a global)
+     * lists   : { duration: [seconds], name: [values], ... } — each list cycles on its own;
+     *           a negative duration is a rest. Without `duration` every step lasts 1.
+     * options : timeUnit "seconds" | "beats" (durations in beats, converted with bpm),
+     *           bpm, Task (Max's Task class; only needed if findTask() cannot see it)
      */
-    constructor(durations = [1], lists = {}, { timeUnit = "seconds", bpm = 60, Task = null } = {}) {
-        this.setDurations(durations);
-        this.lists = {};
-        for (const [name, values] of Object.entries(lists)) this.setList(name, values);
-        if (!["seconds", "s", "beats", "b", "ms"].includes(timeUnit)) {
-            throw new Error(`Sequencer: timeUnit must be "seconds", "beats" or "ms", got ${timeUnit}`);
+    constructor(lists = {}, { timeUnit = "seconds", bpm = 60, Task: TaskClass = null } = {}) {
+        if (!["seconds", "s", "beats", "b"].includes(timeUnit)) {
+            throw new Error(`Sequencer: timeUnit must be "seconds" or "beats", got ${timeUnit}`);
         }
         this.timeUnit = timeUnit;
         this.bpm = bpm;
-        this.Task = Task ?? (typeof globalThis.Task === "function" ? globalThis.Task : null);
+        this.lists = { duration: [1] };
+        for (const [name, values] of Object.entries(lists)) this.setList(name, values);
+        this.Task = TaskClass ?? findTask();
         this.isPlaying = false;
         this._timer = null;
         this.reset();
     }
 
-    setDurations(durations) {
-        const d = asList(durations).map(Number);
-        if (!d.length || d.some(v => !Number.isFinite(v) || v === 0)) {
-            throw new Error(`Sequencer: durations must be non-zero numbers (negative = rest), got [${asList(durations)}]`);
-        }
-        this.durations = d;
-    }
-
     setList(name, values) {
-        const v = asList(values);
+        let v = asList(values);
         if (!v.length) throw new Error(`Sequencer: list '${name}' is empty`);
+        if (name === "duration") {
+            v = v.map(Number);
+            if (v.some(x => !Number.isFinite(x) || x === 0)) {
+                throw new Error(`Sequencer: duration must be non-zero numbers (negative = rest), got [${asList(values)}]`);
+            }
+        }
         this.lists[name] = v;
     }
 
     removeList(name) {
+        if (name === "duration") throw new Error("Sequencer: the duration list cannot be removed");
         delete this.lists[name];
     }
 
-    /** Back to the first duration and the first value of every list. */
+    /** Back to the first value of every list. */
     reset() {
-        this.index = 0;   // counts all steps (durations)
-        this.sounding = 0;   // counts sounding steps (parameter lists)
+        this.index = 0;   // counts all steps (duration list)
+        this.sounding = 0;   // counts sounding steps (other lists)
     }
 
     /** One step: returns the event and advances. No timing — use it from [delay], a metro, a loop. */
     step() {
-        const raw = this.durations[this.index % this.durations.length];
+        const d = this.lists.duration;
+        const raw = d[this.index % d.length];
         const rest = raw < 0;
-        const unit = this.timeUnit;
-        const durationSec = Math.abs(raw) * (unit === "beats" || unit === "b" ? 60 / this.bpm : unit === "ms" ? 0.001 : 1);
-        const values = { durationMs: durationSec * 1000 };   // also on rests
+        const beats = this.timeUnit === "beats" || this.timeUnit === "b";
+        const values = { duration: Math.abs(raw) * (beats ? 60 / this.bpm : 1) };   // seconds, also on rests
         if (!rest) {
-            for (const [name, list] of Object.entries(this.lists)) values[name] = list[this.sounding % list.length];
+            for (const [name, list] of Object.entries(this.lists)) {
+                if (name !== "duration") values[name] = list[this.sounding % list.length];
+            }
             this.sounding += 1;
         }
-        const event = { index: this.index, durationSec, durationMs: durationSec * 1000, rest, values };
-        this.index += 1;
-        return event;
+        return { index: this.index++, rest, values };
     }
 
     /** Play: calls onStep(event) at every step until stop(). Uses Max's Task, else setTimeout (Node). */
@@ -93,7 +97,7 @@ class Sequencer {
             if (!this.isPlaying) return;
             const e = this.step();
             onStep(e);
-            this._wait(e.durationMs, tick);
+            this._wait(e.values.duration * 1000, tick);   // the clock runs in ms
         };
         if (this.Task) this._task = new this.Task(tick);
         tick();
