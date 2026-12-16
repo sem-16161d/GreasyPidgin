@@ -50,11 +50,14 @@ class Grid(set):
         if tail:
             r = rotation % len(tail)
             tail = tail[r:] + tail[:r]
-        kept = [v for i, v in enumerate(tail) if (i % stepSize == 0) != inverse]
+        kept = head + [v for i, v in enumerate(tail) if i % stepSize == 0]
+        if inverse:   # the complement: every value the sieve drops, offset values included
+            keptSet = set(kept)
+            kept = [v for v in values if v not in keptSet]
 
         self.latestSieveID += 1
         self.sieved[f"sieved_{self.latestSieveID}"] = {
-            'sievedGrid': Grid(head + kept),
+            'sievedGrid': Grid(kept),
             'stepSize': stepSize,
             'offsetIndex': offsetIndex,
             'discardOffset': discardOffset,

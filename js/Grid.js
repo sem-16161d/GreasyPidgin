@@ -83,11 +83,15 @@ class Grid extends Set {
             const r = ((rotation % tail.length) + tail.length) % tail.length;
             tail = tail.slice(r).concat(tail.slice(0, r));
         }
-        const kept = tail.filter((v, i) => (i % stepSize === 0) !== inverse);
+        let kept = head.concat(tail.filter((v, i) => i % stepSize === 0));
+        if (inverse) {   // the complement: every value the sieve drops, offset values included
+            const keptSet = new Set(kept);
+            kept = values.filter(v => !keptSet.has(v));
+        }
 
         const key = `sieved_${++this.latestSieveID}`;
         this.sieved[key] = {
-            sievedGrid: new Grid(head.concat(kept)),
+            sievedGrid: new Grid(kept),
             stepSize, offsetIndex, discardOffset, inverse, reverse, rotation,
         };
         return this.sieved[key].sievedGrid;

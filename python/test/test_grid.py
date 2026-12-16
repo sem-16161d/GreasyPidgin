@@ -42,3 +42,12 @@ def test_sieve_rotation_wraps():
 def test_sieve_rejects_zero_step():
     with pytest.raises(ValueError):
         Grid([1, 2]).sieve(stepSize=0)
+
+
+def test_sieve_inverse_is_the_complement():
+    g = Grid([0, 1, 2, 3, 4, 5])
+    for kwargs in ({}, {"discardOffset": False}, {"rotation": 1}, {"reverse": True}):
+        kept = g.sieve(3, 1, **kwargs)
+        dropped = g.sieve(3, 1, inverse=True, **kwargs)
+        assert kept | dropped == g and not kept & dropped
+    assert sorted(g.sieve(3, 1, inverse=True)) == [0, 2, 3, 5]
