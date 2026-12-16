@@ -17,7 +17,7 @@ advance on sounding steps (as in Gesture.fromRhythm).
     seq.stop();
 
     // or drive it from the patch, e.g. with [delay]: one step per call
-    const e = seq.step();   // { index, durationSec, durationMs, rest, values }
+    const e = seq.step();   // { index, durationSec, durationMs, rest, values: { durationMs, pitchHz, cutoff } }
 */
 
 const asList = v => (Array.isArray(v) ? v : v instanceof Set ? [...v] : [v]);
@@ -74,7 +74,7 @@ class Sequencer {
         const rest = raw < 0;
         const unit = this.timeUnit;
         const durationSec = Math.abs(raw) * (unit === "beats" || unit === "b" ? 60 / this.bpm : unit === "ms" ? 0.001 : 1);
-        const values = {};
+        const values = { durationMs: durationSec * 1000 };   // also on rests
         if (!rest) {
             for (const [name, list] of Object.entries(this.lists)) values[name] = list[this.sounding % list.length];
             this.sounding += 1;
